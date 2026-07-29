@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.env
+venv/
+env/
+ENV/
+post_queue.json
+posted_history.json
+*.db
+*.sqlite3
+.DS_Store
+*.log
