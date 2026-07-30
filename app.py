@@ -1,7 +1,7 @@
 from flask import Flask, request, jsonify, render_template_string
 from flask_cors import CORS
 from scheduler import auto_poster
-from config import SOURCE_ACCOUNT
+from config import SOURCE_ACCOUNTS
 import json
 import os
 from datetime import datetime
@@ -194,7 +194,7 @@ HTML_TEMPLATE = """
             background: white; 
             padding: 30px; 
             border-radius: 12px; 
-            max-width: 500px; 
+            max-width: 600px; 
             width: 90%; 
             max-height: 80vh; 
             overflow-y: auto; 
@@ -230,6 +230,61 @@ HTML_TEMPLATE = """
             justify-content: flex-end; 
         }
         
+        /* Preview Modal Specific Styles */
+        .preview-modal .modal-content {
+            max-width: 600px;
+        }
+        .preview-content {
+            padding: 10px 0;
+        }
+        .preview-text {
+            font-size: 16px;
+            line-height: 1.6;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            margin: 10px 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .preview-images {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+            margin: 15px 0;
+        }
+        .preview-images img {
+            width: 100%;
+            height: 150px;
+            object-fit: cover;
+            border-radius: 8px;
+            border: 1px solid #ddd;
+        }
+        .preview-meta {
+            font-size: 13px;
+            color: #666;
+            padding: 10px 0;
+            border-top: 1px solid #eee;
+        }
+        .preview-meta span {
+            display: inline-block;
+            margin-right: 15px;
+            margin-bottom: 5px;
+        }
+        .preview-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            justify-content: flex-end;
+        }
+        .preview-empty {
+            text-align: center;
+            color: #888;
+            padding: 20px;
+        }
+        
         @media (max-width: 768px) {
             .queue-item { flex-direction: column; align-items: stretch; }
             .queue-item .actions { margin-top: 8px; }
@@ -242,6 +297,7 @@ HTML_TEMPLATE = """
             .card { padding: 15px; }
             .controls-row .btn { flex: 1 1 100%; }
             .stats-grid { grid-template-columns: 1fr 1fr; }
+            .preview-images { grid-template-columns: 1fr; }
         }
         
         .queue-container::-webkit-scrollbar { width: 6px; }
@@ -281,7 +337,11 @@ HTML_TEMPLATE = """
                 🚀 Facebook Auto-Poster
                 <span id="statusBadge" class="status-badge status-paused">⏸️ Paused</span>
             </h1>
-            <p>📱 Source: {{ source_name }} | 🔗 {{ source_url }}</p>
+            <p>📱 Sources: 
+                {% for source in sources %}
+                    {{ source.name }}{% if not loop.last %} • {% endif %}
+                {% endfor %}
+            </p>
         </div>
 
         <div class="card">
@@ -347,6 +407,7 @@ HTML_TEMPLATE = """
         </div>
     </div>
 
+    <!-- Manual Post Modal -->
     <div class="modal" id="manualPostModal">
         <div class="modal-content">
             <h3>✏️ Manual Post</h3>
@@ -361,7 +422,29 @@ HTML_TEMPLATE = """
         </div>
     </div>
 
+    <!-- Preview Modal -->
+    <div class="modal preview-modal" id="previewModal">
+        <div class="modal-content">
+            <h3>📄 Post Preview</h3>
+            <div id="previewContent">
+                <div class="preview-content">
+                    <div id="previewText" class="preview-text">Loading...</div>
+                    <div id="previewImages" class="preview-images"></div>
+                    <div id="previewMeta" class="preview-meta"></div>
+                    <div class="preview-actions">
+                        <button class="btn btn-secondary" onclick="closePreview()">Close</button>
+                        <button class="btn btn-success" id="previewPostBtn" onclick="previewPostNow()">📤 Post Now</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
+        // ============================================================
+        // TOAST NOTIFICATIONS
+        // ============================================================
+        
         function showToast(message, type = 'info') {
             const existing = document.querySelector('.toast');
             if (existing) existing.remove();
@@ -377,6 +460,10 @@ HTML_TEMPLATE = """
             }, 4000);
         }
 
+        // ============================================================
+        // API FUNCTIONS
+        // ============================================================
+        
         function fetchStatus() {
             fetch('/api/status')
                 .then(res => res.json())
@@ -401,11 +488,23 @@ HTML_TEMPLATE = """
                     document.getElementById('postSchedule').textContent = data.post_interval_minutes + 'm';
                     document.getElementById('queueBadge').textContent = data.queue_size;
                     
+                    let nextPostInfo = '';
+                    if (data.next_post) {
+                        nextPostInfo = `<span style="margin-left:15px;">⏰ Next: ${data.next_post.scheduled_time} (${data.next_post.source})</span>`;
+                    }
+                    
+                    let sourcesInfo = '';
+                    if (data.sources) {
+                        sourcesInfo = data.sources.map(s => `${s.name}`).join(' • ');
+                    }
+                    
                     statusDisplay.innerHTML = `
                         <span>🔄 Status: <strong>${data.running ? 'Running' : 'Paused'}</strong></span>
                         <span style="margin-left:15px;">📋 Queue: ${data.queue_size} posts</span>
                         <span style="margin-left:15px;">✅ Posted: ${data.posts_posted} posts</span>
-                        <span style="margin-left:15px;">⏰ Last check: ${new Date(data.last_check).toLocaleString()}</span>
+                        ${nextPostInfo}
+                        <span style="margin-left:15px;">⏰ Kenya Time: ${data.kenya_time}</span>
+                        <br><span style="font-size:12px;color:#888;">📱 Sources: ${sourcesInfo}</span>
                     `;
                     
                     document.getElementById('btnStart').disabled = data.running;
@@ -430,19 +529,25 @@ HTML_TEMPLATE = """
                         const shortText = text.length > 80 ? text.substring(0, 80) + '...' : text;
                         const images = post.images || [];
                         const hasImages = images.length > 0;
+                        const scheduledTime = post.scheduled_time_kenya || 'Not scheduled';
+                        const position = post.position || (index + 1);
+                        const sourceName = post.source_name || 'Unknown';
+                        const sourceEmoji = sourceName.includes('Unexpressed') ? '💖' : '💎';
                         
                         return `
                         <div class="queue-item">
                             <div class="content">
                                 <div class="text">${shortText}</div>
                                 <div class="meta">
-                                    ${hasImages ? `🖼️ ${images.length} images` : '📝 Text only'}
-                                    ${post.time ? ` | ${new Date(post.time).toLocaleString()}` : ''}
-                                    | Position: ${index + 1}
+                                    ${sourceEmoji} ${sourceName}
+                                    ${hasImages ? `| 🖼️ ${images.length} images` : '| 📝 Text only'}
+                                    | 📅 Scheduled: ${scheduledTime}
+                                    | Position: ${position}
                                 </div>
-                                ${hasImages ? `<div class="images-preview">${images.slice(0,3).map(img => `<img src="${img}" alt="image">`).join('')}${images.length > 3 ? `<span style="font-size:12px;color:#888;display:flex;align-items:center;">+${images.length - 3}</span>` : ''}</div>` : ''}
+                                ${hasImages ? `<div class="images-preview">${images.slice(0,3).map(img => `<img src="${img}" alt="image" onerror="this.style.display='none'">`).join('')}${images.length > 3 ? `<span style="font-size:12px;color:#888;display:flex;align-items:center;">+${images.length - 3}</span>` : ''}</div>` : ''}
                             </div>
                             <div class="actions">
+                                <button class="btn btn-info btn-sm" onclick="openPreview('${post.id}')">👁️ Preview</button>
                                 <button class="btn btn-success btn-sm" onclick="postNow('${post.id}')">📤 Post</button>
                                 <button class="btn btn-danger btn-sm" onclick="removeFromQueue('${post.id}')">✖</button>
                             </div>
@@ -469,7 +574,7 @@ HTML_TEMPLATE = """
                     badge.textContent = data.history.length;
                     list.innerHTML = data.history.slice(-10).reverse().map(h => `
                         <div class="history-item">
-                            <div class="h-content">${h.content || '📷 Image Post'}</div>
+                            <div class="h-content">${h.source_name ? `📱 ${h.source_name}: ` : ''}${h.content || '📷 Image Post'}</div>
                             <div class="h-meta">
                                 ${new Date(h.posted_at).toLocaleString()}
                                 ${h.post_url ? ` | <a class="h-link" href="${h.post_url}" target="_blank">View Post</a>` : ''}
@@ -479,6 +584,10 @@ HTML_TEMPLATE = """
                 })
                 .catch(err => console.error('History error:', err));
         }
+        
+        // ============================================================
+        // CONTROLS
+        // ============================================================
         
         function startScheduler() {
             fetch('/api/start', {method: 'POST'})
@@ -567,6 +676,10 @@ HTML_TEMPLATE = """
                 .catch(err => showToast('Error: ' + err.message, 'error'));
         }
         
+        // ============================================================
+        // MANUAL POST
+        // ============================================================
+        
         function openManualPost() {
             document.getElementById('manualPostModal').classList.add('active');
             document.getElementById('manualContent').value = '';
@@ -608,9 +721,96 @@ HTML_TEMPLATE = """
             .catch(err => showToast('Error: ' + err.message, 'error'));
         }
         
+        // ============================================================
+        // PREVIEW FUNCTIONS
+        // ============================================================
+        
+        let previewPostId = null;
+        
+        function openPreview(postId) {
+            previewPostId = postId;
+            
+            document.getElementById('previewText').textContent = 'Loading preview...';
+            document.getElementById('previewImages').innerHTML = '';
+            document.getElementById('previewMeta').innerHTML = '';
+            document.getElementById('previewModal').classList.add('active');
+            
+            fetch(`/api/preview-post/${postId}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (!data.success) {
+                        document.getElementById('previewText').textContent = 'Error: ' + data.error;
+                        return;
+                    }
+                    
+                    const post = data.post;
+                    
+                    const textDiv = document.getElementById('previewText');
+                    textDiv.textContent = post.text || '📷 Image Post (No text)';
+                    
+                    const imagesDiv = document.getElementById('previewImages');
+                    if (post.images && post.images.length > 0) {
+                        imagesDiv.innerHTML = post.images.map(img => 
+                            `<img src="${img}" alt="Post image" onerror="this.style.display='none'">`
+                        ).join('');
+                    } else {
+                        imagesDiv.innerHTML = '<div class="preview-empty">No images in this post</div>';
+                    }
+                    
+                    const metaDiv = document.getElementById('previewMeta');
+                    metaDiv.innerHTML = `
+                        <span>📱 Source: ${post.source || 'Unknown'}</span>
+                        <span>📅 Scheduled: ${post.scheduled_time || 'Not scheduled'}</span>
+                        <span>📍 Position: ${post.position || 'Unknown'}</span>
+                        ${post.reactions ? `<span>❤️ ${post.reactions} reactions</span>` : ''}
+                        ${post.comments ? `<span>💬 ${post.comments} comments</span>` : ''}
+                        ${post.shares ? `<span>🔄 ${post.shares} shares</span>` : ''}
+                        ${post.post_link ? `<span><a href="${post.post_link}" target="_blank">🔗 Original Post</a></span>` : ''}
+                    `;
+                })
+                .catch(err => {
+                    document.getElementById('previewText').textContent = 'Error loading preview: ' + err.message;
+                });
+        }
+        
+        function closePreview() {
+            document.getElementById('previewModal').classList.remove('active');
+            previewPostId = null;
+        }
+        
+        function previewPostNow() {
+            if (!previewPostId) return;
+            
+            if (!confirm('Post this item now?')) return;
+            
+            closePreview();
+            
+            fetch('/api/post-now', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({post_id: previewPostId})
+            })
+            .then(res => res.json())
+            .then(data => {
+                showToast(data.message, data.success ? 'success' : 'error');
+                fetchStatus();
+                fetchQueue();
+                fetchHistory();
+            })
+            .catch(err => showToast('Error: ' + err.message, 'error'));
+        }
+        
+        document.getElementById('previewModal').addEventListener('click', function(e) {
+            if (e.target === this) closePreview();
+        });
+        
         document.getElementById('manualPostModal').addEventListener('click', function(e) {
             if (e.target === this) closeManualPost();
         });
+        
+        // ============================================================
+        // AUTO REFRESH
+        // ============================================================
         
         setInterval(() => {
             fetchStatus();
@@ -633,8 +833,7 @@ HTML_TEMPLATE = """
 @app.route('/')
 def index():
     return render_template_string(HTML_TEMPLATE, 
-        source_name=SOURCE_ACCOUNT.get('name'),
-        source_url=SOURCE_ACCOUNT.get('url')
+        sources=SOURCE_ACCOUNTS
     )
 
 @app.route('/health')
@@ -670,7 +869,7 @@ def trigger_fetch():
         count = auto_poster.trigger_fetch()
         return jsonify({"success": True, "message": f"Fetched {count} new posts!"})
     except Exception as e:
-        return jsonify({"success": False, "error": str(e)})
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/trigger-post', methods=['POST'])
 def trigger_post():
@@ -678,86 +877,143 @@ def trigger_post():
         auto_poster.trigger_post_force()
         return jsonify({"success": True, "message": "Post attempt completed!"})
     except Exception as e:
-        return jsonify({"success": False, "error": str(e)})
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/post-now', methods=['POST'])
 def post_now():
-    data = request.json
-    post_id = data.get('post_id')
-    
-    if not post_id:
-        return jsonify({"success": False, "error": "Post ID required"}), 400
-    
     try:
+        data = request.json
+        if not data:
+            return jsonify({"success": False, "error": "No data provided"}), 400
+            
+        post_id = data.get('post_id')
+        if not post_id:
+            return jsonify({"success": False, "error": "Post ID required"}), 400
+        
         success, result = auto_poster.trigger_post_specific(post_id)
         if success:
             return jsonify({"success": True, "message": "Post published!", "url": result.get('url')})
         else:
             return jsonify({"success": False, "error": result.get('error', 'Post failed')})
     except Exception as e:
-        return jsonify({"success": False, "error": str(e)})
+        print(f"Error posting now: {e}")
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/remove-from-queue', methods=['POST'])
 def remove_from_queue():
-    data = request.json
-    post_id = data.get('post_id')
-    
-    if not post_id:
-        return jsonify({"success": False, "error": "Post ID required"}), 400
-    
-    removed = auto_poster.remove_post_from_queue(post_id)
-    if removed:
-        return jsonify({"success": True, "message": "Post removed from queue"})
-    else:
-        return jsonify({"success": False, "error": "Post not found in queue"})
+    try:
+        data = request.json
+        if not data:
+            return jsonify({"success": False, "error": "No data provided"}), 400
+            
+        post_id = data.get('post_id')
+        if not post_id:
+            return jsonify({"success": False, "error": "Post ID required"}), 400
+        
+        removed = auto_poster.remove_post_from_queue(post_id)
+        if removed:
+            return jsonify({"success": True, "message": "Post removed from queue"})
+        else:
+            return jsonify({"success": False, "error": "Post not found in queue"})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/clear-queue', methods=['POST'])
 def clear_queue():
-    auto_poster.clear_queue()
-    return jsonify({"success": True, "message": "Queue cleared!"})
+    try:
+        auto_poster.clear_queue()
+        return jsonify({"success": True, "message": "Queue cleared!"})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/manual-post', methods=['POST'])
 def manual_post():
-    data = request.json
-    content = data.get('content', '')
-    image_url = data.get('image_url')
-    
-    if not content and not image_url:
-        return jsonify({"success": False, "error": "Content or image required"}), 400
-    
     try:
+        data = request.json
+        if not data:
+            return jsonify({"success": False, "error": "No data provided"}), 400
+            
+        content = data.get('content', '')
+        image_url = data.get('image_url')
+        
+        if not content and not image_url:
+            return jsonify({"success": False, "error": "Content or image required"}), 400
+        
         result = auto_poster.manual_post(content, image_url)
         return jsonify(result)
     except Exception as e:
-        return jsonify({"success": False, "error": str(e)})
+        return jsonify({"success": False, "error": str(e)}), 500
+
+@app.route('/api/preview-post/<post_id>', methods=['GET'])
+def preview_post(post_id):
+    """Get a post preview by ID"""
+    try:
+        # Find the post in queue
+        post = None
+        for p in auto_poster.post_queue:
+            if p.get('id') == post_id:
+                post = p
+                break
+        
+        if not post:
+            return jsonify({"success": False, "error": "Post not found in queue"}), 404
+        
+        # Create preview data
+        preview_data = {
+            "id": post.get('id'),
+            "text": post.get('text', ''),
+            "images": post.get('images', []),
+            "scheduled_time": post.get('scheduled_time_kenya', 'Not scheduled'),
+            "position": post.get('position', 'Unknown'),
+            "reactions": post.get('reactions', 0),
+            "comments": post.get('comments', 0),
+            "shares": post.get('shares', 0),
+            "post_link": post.get('post_link', ''),
+            "source": post.get('source_name', 'Unknown')
+        }
+        
+        return jsonify({"success": True, "post": preview_data})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/start', methods=['POST'])
 def start_scheduler():
-    if not auto_poster.running:
-        auto_poster.start()
-        return jsonify({"success": True, "message": "✅ Auto-poster started!"})
-    return jsonify({"success": False, "message": "⚠️ Already running"})
+    try:
+        if not auto_poster.running:
+            auto_poster.start()
+            return jsonify({"success": True, "message": "✅ Auto-poster started!"})
+        return jsonify({"success": False, "message": "⚠️ Already running"})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 @app.route('/api/stop', methods=['POST'])
 def stop_scheduler():
-    if auto_poster.running:
-        auto_poster.stop()
-        return jsonify({"success": True, "message": "⏹️ Auto-poster stopped"})
-    return jsonify({"success": False, "message": "⚠️ Already stopped"})
+    try:
+        if auto_poster.running:
+            auto_poster.stop()
+            return jsonify({"success": True, "message": "⏹️ Auto-poster stopped"})
+        return jsonify({"success": False, "message": "⚠️ Already stopped"})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 # ============================================================
 # MAIN
 # ============================================================
 
 if __name__ == '__main__':
+    from time_utils import format_kenya_datetime
+    
     port = int(os.environ.get('PORT', 5000))
     
-    auto_poster.initialize()
+    kenya_time = format_kenya_datetime()
     print("=" * 60)
     print("🚀 Server is running on Render!")
-    print(f"📱 Source: {SOURCE_ACCOUNT.get('name')}")
-    print(f"🔗 URL: {SOURCE_ACCOUNT.get('url')}")
+    print("📱 Sources:")
+    for source in SOURCE_ACCOUNTS:
+        print(f"    • {source.get('name')} (Priority {source.get('priority', 999)})")
     print(f"📊 Queue: {len(auto_poster.post_queue)} posts waiting")
+    print(f"⏰ Kenya Time: {kenya_time}")
+    print(f"🌍 Timezone: EAT (GMT+3)")
     print("🟡 Auto-poster is PAUSED. Click 'Start' in the interface to begin.")
     print("=" * 60)
     

@@ -1,5 +1,7 @@
 import os
 from dotenv import load_dotenv
+from datetime import datetime, timedelta
+import pytz
 
 load_dotenv()
 
@@ -15,22 +17,41 @@ FACEBOOK_PAGE_ID = "6a6a3443df17280d93d5d359"
 SOCIAL_API_TOKEN = "5ae60cb46979c92bc6454e41ff94ab44a6ffb2d9fca6f4c7afa30fcaf7d05a47"
 
 # ============================================================
-# SOURCE ACCOUNT - Only one source
+# SOURCE ACCOUNTS - Multiple sources with priority
 # ============================================================
-SOURCE_ACCOUNT = {
-    "id": "unexpressedfeelings",
-    "name": "Unexpressed Feelings",
-    "url": "https://www.facebook.com/UnexpressedFeelings4U",
-    "category": "Inspiration"
-}
+SOURCE_ACCOUNTS = [
+    {
+        "id": "unexpressedfeelings",
+        "name": "Unexpressed Feelings",
+        "url": "https://www.facebook.com/UnexpressedFeelings4U",
+        "category": "Inspiration",
+        "priority": 2  # Primary source
+    },
+    {
+        "id": "billionaire_vision",
+        "name": "Billionaire Vision",
+        "url": "https://www.facebook.com/profile.php?id=61590243822144",
+        "category": "Motivation",
+        "priority": 1  # Backup source
+    }
+]
+
+# Default to first source for backward compatibility
+SOURCE_ACCOUNT = SOURCE_ACCOUNTS[0]
+
+# ============================================================
+# TIMEZONE - Kenya (GMT+3)
+# ============================================================
+TIMEZONE = pytz.timezone('Africa/Nairobi')
+TIMEZONE_OFFSET = timedelta(hours=3)
 
 # ============================================================
 # SCHEDULE SETTINGS
 # ============================================================
-FETCH_INTERVAL_HOURS = 2      # Fetch new posts every 2 hours
-POST_INTERVAL_MINUTES = 15    # Post from queue every 15 minutes
-MAX_POSTS_PER_FETCH = 9       # Fetch 9 posts each API call
-MAX_POSTS_PER_RUN = 1         # Post 1 post per 15-minute interval
+FETCH_INTERVAL_HOURS = 2
+POST_INTERVAL_MINUTES = 2
+MAX_POSTS_PER_FETCH = 9
+MAX_POSTS_PER_RUN = 1
 
 # ============================================================
 # FILE PATHS
