@@ -21,18 +21,25 @@ SOCIAL_API_TOKEN = "5ae60cb46979c92bc6454e41ff94ab44a6ffb2d9fca6f4c7afa30fcaf7d0
 # ============================================================
 SOURCE_ACCOUNTS = [
     {
-        "id": "unexpressedfeelings",
-        "name": "Unexpressed Feelings",
-        "url": "https://www.facebook.com/UnexpressedFeelings4U",
-        "category": "Inspiration",
-        "priority": 2  # Primary source
-    },
-    {
         "id": "billionaire_vision",
         "name": "Billionaire Vision",
         "url": "https://www.facebook.com/profile.php?id=61590243822144",
         "category": "Motivation",
-        "priority": 1  # Backup source
+        "priority": 1  # Primary source
+    },
+    {
+        "id": "unexpressedfeelings",
+        "name": "Unexpressed Feelings",
+        "url": "https://www.facebook.com/UnexpressedFeelings4U",
+        "category": "Inspiration",
+        "priority": 2  # Secondary source
+    },
+    {
+        "id": "lovequotesmedia",
+        "name": "Love Quotes Media",
+        "url": "https://www.facebook.com/lovequotesmedia",
+        "category": "Inspiration",
+        "priority": 3  # Third source
     }
 ]
 
@@ -50,7 +57,7 @@ TIMEZONE_OFFSET = timedelta(hours=3)
 # ============================================================
 FETCH_INTERVAL_HOURS = 2
 POST_INTERVAL_MINUTES = 15
-MAX_POSTS_PER_FETCH = 9
+MAX_POSTS_PER_FETCH = 9  # Per source (9 x 3 sources = up to 27 posts)
 MAX_POSTS_PER_RUN = 1
 
 # ============================================================

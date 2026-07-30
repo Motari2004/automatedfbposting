@@ -7,11 +7,12 @@ from time_utils import convert_to_kenya_time, format_kenya_datetime, format_keny
 
 def fetch_facebook_posts(limit=9):
     """
-    Fetch recent posts from multiple sources.
-    If primary has no NEW posts, automatically fetches from secondary.
+    Fetch 9 most recent posts from EACH source.
+    Total can be up to 9 × number of sources.
     """
     all_posts = []
     used_ids = set()
+    per_source_limit = limit  # 9 posts per source
     
     # Load existing IDs from queue and history to check what's already saved
     existing_ids = set()
@@ -39,33 +40,23 @@ def fetch_facebook_posts(limit=9):
     # Sort sources by priority
     sorted_sources = sorted(SOURCE_ACCOUNTS, key=lambda x: x.get('priority', 999))
     
+    print(f"  📡 Fetching {per_source_limit} posts from EACH of {len(sorted_sources)} sources...")
+    
     total_new_posts = 0
     
-    for idx, source in enumerate(sorted_sources):
+    # Fetch from ALL sources
+    for source in sorted_sources:
         source_name = source.get('name')
         source_url = source.get('url')
         source_priority = source.get('priority', 999)
         
-        print(f"  📡 Fetching from {source_name}...")
+        print(f"    📋 {source_name} (Priority {source_priority})...")
         
-        posts = fetch_from_source(source_url, limit)
+        # Fetch 9 posts from this source
+        posts = fetch_from_source(source_url, per_source_limit)
         
         if not posts:
-            print(f"    📭 No posts from {source_name}")
-            # If this is the last source and we still have no posts, try force fetch
-            if idx == len(sorted_sources) - 1 and total_new_posts == 0:
-                print(f"  🔄 No posts found anywhere, trying force fetch...")
-                # Try to get ANY posts from the primary source
-                posts = fetch_from_source(sorted_sources[0].get('url'), limit)
-                if posts:
-                    print(f"    ⚠️ Force adding {len(posts)} posts from primary source")
-                    for post in posts[:limit]:
-                        post['source_id'] = sorted_sources[0].get('id')
-                        post['source_name'] = sorted_sources[0].get('name')
-                        post['source_url'] = sorted_sources[0].get('url')
-                        post['source_priority'] = sorted_sources[0].get('priority', 999)
-                        post['force_added'] = True
-                        all_posts.append(post)
+            print(f"      📭 No posts from {source_name}")
             continue
         
         # Check how many are actually new (not in existing_ids)
@@ -82,49 +73,26 @@ def fetch_facebook_posts(limit=9):
                 existing_ids.add(post_id)  # Add to avoid duplicates within same fetch
         
         if new_posts:
-            print(f"    ✅ Found {len(new_posts)} NEW posts from {source_name}")
+            print(f"      ✅ Found {len(new_posts)} NEW posts from {source_name}")
             all_posts.extend(new_posts)
             total_new_posts += len(new_posts)
-            
-            # If we have enough new posts, stop
-            if total_new_posts >= limit:
-                print(f"  📊 Total {total_new_posts} NEW posts collected, stopping further fetches")
-                break
         else:
             if posts:
-                print(f"    ⏭️ Found {len(posts)} posts but all are already in queue/history")
-                # If this is the primary source and no new posts, continue to next source
-                if source_priority == 1:
-                    print(f"    🔄 No new posts from primary, checking secondary source...")
-                    continue
+                print(f"      ⏭️ Found {len(posts)} posts but all are already in queue/history")
             else:
-                print(f"    📭 No posts from {source_name}")
-                continue
+                print(f"      📭 No posts from {source_name}")
     
-    # If no new posts found anywhere, try force fetch from primary
-    if total_new_posts == 0 and not all_posts:
-        print(f"  🔄 No new posts found, attempting force fetch from primary source...")
-        primary_source = sorted_sources[0]
-        posts = fetch_from_source(primary_source.get('url'), limit)
-        if posts:
-            print(f"    ⚠️ Force adding {len(posts)} posts from primary source")
-            for post in posts[:limit]:
-                post['source_id'] = primary_source.get('id')
-                post['source_name'] = primary_source.get('name')
-                post['source_url'] = primary_source.get('url')
-                post['source_priority'] = primary_source.get('priority', 999)
-                post['force_added'] = True
-                all_posts.append(post)
+    # Sort by time (newest first)
+    all_posts.sort(key=lambda x: x.get('time_original', ''), reverse=True)
     
-    # Sort by priority and then by time (newest first)
-    all_posts.sort(key=lambda x: (x.get('source_priority', 999), x.get('time', '')), reverse=False)
+    print(f"  📊 Total: {total_new_posts} unique new posts collected from all sources")
     
-    # Limit to requested number
-    return all_posts[:limit]
+    return all_posts  # Return ALL new posts (up to 9 × number of sources)
 
 def fetch_from_source(page_url, limit=9):
     """
     Fetch posts from a single source URL.
+    Fetches up to 'limit' posts (default 9).
     """
     url = "https://api.socialapis.io/facebook/pages/posts"
     headers = {"x-api-token": SOCIAL_API_TOKEN}
@@ -187,11 +155,11 @@ def fetch_from_source(page_url, limit=9):
             return formatted_posts
             
         else:
-            print(f"    ❌ API Error {response.status_code} for {page_url}")
+            print(f"      ❌ API Error {response.status_code}")
             return []
             
     except Exception as e:
-        print(f"    ❌ Error fetching from {page_url}: {e}")
+        print(f"      ❌ Error fetching: {e}")
         return []
 
 # ============================================================
@@ -259,7 +227,7 @@ def clean_text_strong(text):
     for old, new in replacements.items():
         text = text.replace(old, new)
     
-    text = text.replace('"', '').replace("'", "")
+    text = text.replace('"', '').replace("'", '')
     text = ' '.join(text.split())
     
     return text.strip()
