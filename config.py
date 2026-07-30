@@ -49,7 +49,7 @@ TIMEZONE_OFFSET = timedelta(hours=3)
 # SCHEDULE SETTINGS
 # ============================================================
 FETCH_INTERVAL_HOURS = 2
-POST_INTERVAL_MINUTES = 2
+POST_INTERVAL_MINUTES = 15
 MAX_POSTS_PER_FETCH = 9
 MAX_POSTS_PER_RUN = 1
 
