@@ -168,6 +168,8 @@ class AutoPoster:
         self.running = False
         self.initialized = False
         self.last_check = None
+        self.last_fetch_time = None  # Track when last fetch ran
+        self.next_fetch_time = None  # Track when next fetch will run
     
     # ============================================================
     # FILE MANAGEMENT
@@ -216,6 +218,23 @@ class AutoPoster:
     # ============================================================
     # QUEUE MANAGEMENT
     # ============================================================
+    
+    def calculate_next_fetch_time(self):
+        """Calculate when the next fetch will run"""
+        from config import FETCH_INTERVAL_HOURS
+        
+        now = get_kenya_time()
+        
+        # If we have a last fetch time, calculate next
+        if self.last_fetch_time:
+            next_time = self.last_fetch_time + timedelta(hours=FETCH_INTERVAL_HOURS)
+            # If next time is in the past, set to now + interval
+            if next_time <= now:
+                next_time = now + timedelta(hours=FETCH_INTERVAL_HOURS)
+            return next_time
+        
+        # If no last fetch, set to now + interval
+        return now + timedelta(hours=FETCH_INTERVAL_HOURS)
     
     def calculate_next_post_time(self):
         """Calculate when the next post should be published"""
@@ -390,13 +409,17 @@ class AutoPoster:
         """Fetch new posts from all sources ONLY if queue is low"""
         from config import MAX_POSTS_PER_FETCH, SOURCE_ACCOUNTS, FETCH_INTERVAL_HOURS
         
+        # Update fetch times
+        self.last_fetch_time = get_kenya_time()
+        self.next_fetch_time = self.last_fetch_time + timedelta(hours=FETCH_INTERVAL_HOURS)
+        
         queue_size = len(self.post_queue)
         
         # Only fetch if queue has fewer than 5 posts
         if queue_size >= 5:
             print(f"\n📊 Queue has {queue_size} posts waiting (threshold: 5)")
             print(f"⏸️ Skipping fetch - enough posts in queue")
-            print(f"⏰ Next fetch will check again in {FETCH_INTERVAL_HOURS} hours")
+            print(f"⏰ Next fetch at: {format_kenya_datetime(self.next_fetch_time)}")
             return 0
         
         # Queue is low, fetch new posts
@@ -416,6 +439,7 @@ class AutoPoster:
         new_posts = self.add_to_queue(posts)
         print(f"  ✅ Fetch completed at {format_kenya_time()}")
         print(f"  📊 New queue size: {len(self.post_queue)} posts")
+        print(f"  ⏰ Next fetch at: {format_kenya_datetime(self.next_fetch_time)}")
         return len(new_posts)
     
     # ============================================================
@@ -485,7 +509,7 @@ class AutoPoster:
     
     def initialize(self):
         """Initialize the scheduler without starting it"""
-        from config import POST_INTERVAL_MINUTES
+        from config import POST_INTERVAL_MINUTES, FETCH_INTERVAL_HOURS
         
         if not self.initialized:
             # Fetch every 2 hours
@@ -497,7 +521,6 @@ class AutoPoster:
             )
             
             # Check posts every 30 seconds as a safety net
-            # PostJob handles exact timing, this is just a fallback
             self.scheduler.add_job(
                 self.check_all_posts,
                 trigger=IntervalTrigger(seconds=30),
@@ -508,6 +531,9 @@ class AutoPoster:
             self.initialized = True
             self.scheduler.start()
             
+            # Calculate next fetch time
+            self.next_fetch_time = self.calculate_next_fetch_time()
+            
             kenya_time = format_kenya_datetime()
             print(f"\n{'='*60}")
             print(f"✅ Scheduler initialized but NOT started")
@@ -517,6 +543,7 @@ class AutoPoster:
             print(f"📡 Fetch: Every {FETCH_INTERVAL_HOURS} hours (smart - only if queue < 5)")
             print(f"📤 Post Interval: Every {POST_INTERVAL_MINUTES} minute(s)")
             print(f"📤 Each PostJob handles its own timing (30s safety check)")
+            print(f"⏰ Next fetch at: {format_kenya_datetime(self.next_fetch_time)}")
             
             if self.post_queue:
                 print(f"📊 Queue: {len(self.post_queue)} posts waiting")
@@ -540,7 +567,7 @@ class AutoPoster:
     
     def start(self):
         """Start the auto-poster"""
-        from config import POST_INTERVAL_MINUTES
+        from config import POST_INTERVAL_MINUTES, FETCH_INTERVAL_HOURS
         
         if not self.initialized:
             self.initialize()
@@ -553,6 +580,7 @@ class AutoPoster:
             print(f"📤 Post Interval: Every {POST_INTERVAL_MINUTES} minute(s)")
             print(f"📤 Each PostJob handles its own timing")
             print(f"⏰ Posts will go out at their scheduled times")
+            print(f"⏰ Next fetch at: {format_kenya_datetime(self.next_fetch_time)}")
             
             self.update_positions()
             
@@ -649,10 +677,19 @@ class AutoPoster:
     # ============================================================
     
     def get_status(self):
-        """Get current status with Kenya time"""
-        from config import POST_INTERVAL_MINUTES
+        """Get current status with Kenya time and fetch schedule"""
+        from config import POST_INTERVAL_MINUTES, FETCH_INTERVAL_HOURS
         
         kenya_time = format_kenya_datetime()
+        
+        # Calculate next fetch time if not set
+        if not self.next_fetch_time:
+            self.next_fetch_time = self.calculate_next_fetch_time()
+        
+        # If next fetch is in the past, recalculate
+        now = get_kenya_time()
+        if self.next_fetch_time and self.next_fetch_time <= now:
+            self.next_fetch_time = self.calculate_next_fetch_time()
         
         next_post = None
         if self.post_queue and self.post_queue[0]:
@@ -674,7 +711,9 @@ class AutoPoster:
             "fetch_interval_hours": FETCH_INTERVAL_HOURS,
             "post_interval_minutes": POST_INTERVAL_MINUTES,
             "max_posts_per_fetch": MAX_POSTS_PER_FETCH,
-            "next_post": next_post
+            "next_post": next_post,
+            "last_fetch_time": format_kenya_datetime(self.last_fetch_time) if self.last_fetch_time else "Never",
+            "next_fetch_time": format_kenya_datetime(self.next_fetch_time) if self.next_fetch_time else "Calculating..."
         }
     
     def get_queue(self):

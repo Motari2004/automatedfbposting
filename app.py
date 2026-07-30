@@ -328,6 +328,31 @@ HTML_TEMPLATE = """
         @keyframes slideDown {
             to { transform: translateY(20px); opacity: 0; }
         }
+        
+        /* Fetch Schedule Styles */
+        .fetch-schedule {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            padding: 10px 0;
+            border-top: 1px solid #eee;
+            margin-top: 10px;
+        }
+        .fetch-schedule .item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 13px;
+            color: #555;
+        }
+        .fetch-schedule .item .label {
+            font-weight: 600;
+            color: #333;
+        }
+        .fetch-schedule .item .time {
+            color: #1877f2;
+            font-weight: 500;
+        }
     </style>
 </head>
 <body>
@@ -490,8 +515,15 @@ HTML_TEMPLATE = """
                     
                     let nextPostInfo = '';
                     if (data.next_post) {
-                        nextPostInfo = `<span style="margin-left:15px;">⏰ Next: ${data.next_post.scheduled_time} (${data.next_post.source})</span>`;
+                        nextPostInfo = `<span style="margin-left:15px;">⏰ Next Post: ${data.next_post.scheduled_time} (${data.next_post.source})</span>`;
                     }
+                    
+                    // Fetch schedule info
+                    let fetchInfo = `
+                        <br>
+                        <span style="margin-left:15px;">📡 Last Fetch: ${data.last_fetch_time || 'Never'}</span>
+                        <span style="margin-left:15px;">⏰ Next Fetch: ${data.next_fetch_time || 'Calculating...'}</span>
+                    `;
                     
                     let sourcesInfo = '';
                     if (data.sources) {
@@ -503,8 +535,10 @@ HTML_TEMPLATE = """
                         <span style="margin-left:15px;">📋 Queue: ${data.queue_size} posts</span>
                         <span style="margin-left:15px;">✅ Posted: ${data.posts_posted} posts</span>
                         ${nextPostInfo}
-                        <span style="margin-left:15px;">⏰ Kenya Time: ${data.kenya_time}</span>
-                        <br><span style="font-size:12px;color:#888;">📱 Sources: ${sourcesInfo}</span>
+                        ${fetchInfo}
+                        <br>
+                        <span style="font-size:12px;color:#888;">📱 Sources: ${sourcesInfo}</span>
+                        <span style="margin-left:15px;font-size:12px;color:#888;">⏰ Kenya Time: ${data.kenya_time}</span>
                     `;
                     
                     document.getElementById('btnStart').disabled = data.running;
@@ -532,7 +566,8 @@ HTML_TEMPLATE = """
                         const scheduledTime = post.scheduled_time_kenya || 'Not scheduled';
                         const position = post.position || (index + 1);
                         const sourceName = post.source_name || 'Unknown';
-                        const sourceEmoji = sourceName.includes('Unexpressed') ? '💖' : '💎';
+                        const sourceEmoji = sourceName.includes('Unexpressed') ? '💖' : 
+                                            sourceName.includes('Billionaire') ? '💎' : '💫';
                         
                         return `
                         <div class="queue-item">
