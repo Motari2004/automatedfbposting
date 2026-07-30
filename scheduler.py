@@ -280,11 +280,14 @@ class AutoPoster:
             self.save_queue()
             
             print(f"  📥 Added {len(new_posts)} new posts to queue")
-            for i, post in enumerate(new_posts[:3]):
+            print(f"  📤 Post interval: {POST_INTERVAL_MINUTES} minute(s)")
+            
+            # Show first 5 posts
+            for i, post in enumerate(new_posts[:5]):
                 source = post.get('source_name', 'Unknown')
                 print(f"    📍 Post {i+1}: {source} - Scheduled for {post.get('scheduled_time_kenya')}")
-            if len(new_posts) > 3:
-                print(f"    ... and {len(new_posts) - 3} more")
+            if len(new_posts) > 5:
+                print(f"    ... and {len(new_posts) - 5} more")
             print(f"  📊 Total in queue: {len(self.post_queue)}")
             
             # Create PostJob objects for new posts
@@ -384,10 +387,23 @@ class AutoPoster:
     # ============================================================
     
     def fetch_new_posts(self):
-        """Fetch new posts from all sources"""
+        """Fetch new posts from all sources ONLY if queue is low"""
+        from config import MAX_POSTS_PER_FETCH, SOURCE_ACCOUNTS, FETCH_INTERVAL_HOURS
+        
+        queue_size = len(self.post_queue)
+        
+        # Only fetch if queue has fewer than 5 posts
+        if queue_size >= 5:
+            print(f"\n📊 Queue has {queue_size} posts waiting (threshold: 5)")
+            print(f"⏸️ Skipping fetch - enough posts in queue")
+            print(f"⏰ Next fetch will check again in {FETCH_INTERVAL_HOURS} hours")
+            return 0
+        
+        # Queue is low, fetch new posts
         kenya_time = format_kenya_datetime()
         print(f"\n📡 Fetching new posts from all sources...")
         print(f"⏰ Kenya Time: {kenya_time}")
+        print(f"📊 Current queue size: {queue_size} posts (below threshold)")
         
         for source in SOURCE_ACCOUNTS:
             print(f"  📋 Source: {source.get('name')} (Priority {source.get('priority', 999)})")
@@ -399,6 +415,7 @@ class AutoPoster:
         
         new_posts = self.add_to_queue(posts)
         print(f"  ✅ Fetch completed at {format_kenya_time()}")
+        print(f"  📊 New queue size: {len(self.post_queue)} posts")
         return len(new_posts)
     
     # ============================================================
@@ -497,7 +514,7 @@ class AutoPoster:
             print(f"📋 Sources:")
             for source in SOURCE_ACCOUNTS:
                 print(f"    📱 {source.get('name')} (Priority {source.get('priority', 999)})")
-            print(f"📡 Fetch: Every {FETCH_INTERVAL_HOURS} hours ({MAX_POSTS_PER_FETCH} posts each)")
+            print(f"📡 Fetch: Every {FETCH_INTERVAL_HOURS} hours (smart - only if queue < 5)")
             print(f"📤 Post Interval: Every {POST_INTERVAL_MINUTES} minute(s)")
             print(f"📤 Each PostJob handles its own timing (30s safety check)")
             
